@@ -1,0 +1,11 @@
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+node_modules/
+data/*.json
+data/*.tmp
+data/*.corrupt.*.json
+*.log
+.DS_Store

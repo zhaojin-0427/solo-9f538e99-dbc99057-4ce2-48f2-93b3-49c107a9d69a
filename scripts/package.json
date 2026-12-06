@@ -1,0 +1,13 @@
+{
+  "name": "proofbook-dom-smoke",
+  "version": "1.0.0",
+  "private": true,
+  "description": "jsdom browser-flow smoke for the pop-up book proofing page (optional dev test)",
+  "scripts": {
+    "dom-smoke": "node dom_smoke.js http://127.0.0.1:8000"
+  },
+  "license": "MIT",
+  "devDependencies": {
+    "jsdom": "^24.1.3"
+  }
+}

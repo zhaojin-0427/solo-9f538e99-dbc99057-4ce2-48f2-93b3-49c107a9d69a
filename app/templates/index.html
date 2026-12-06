@@ -1,0 +1,229 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>立体书拉条打样台 · Flask 打样页</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='3' y='6' width='26' height='20' rx='2' fill='%23f3e9d2' stroke='%238a6d3b' stroke-width='2'/%3E%3Crect x='11' y='11' width='10' height='10' fill='%23c1452f'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="{{ url_for('static', filename='styles.css') }}">
+</head>
+<body>
+<div class="app-shell">
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 32 32" width="34" height="34">
+          <rect x="2" y="5" width="28" height="22" rx="2" fill="#f3e9d2" stroke="#8a6d3b" stroke-width="1.6"/>
+          <rect x="10" y="10" width="12" height="12" fill="#c1452f"/>
+          <rect x="0" y="14" width="8" height="4" fill="#7f5539"/>
+        </svg>
+      </div>
+      <div>
+        <h1>立体书拉条打样台</h1>
+        <p class="subtitle">纸面开窗 · 水平拉条 · 整数毫米校核 · 返修单与交样闸门</p>
+      </div>
+    </div>
+    <div class="top-actions">
+      <label class="preset-picker">
+        <span>示例</span>
+        <select id="presetSelect" title="载入内置示例">
+          <option value="demo">演示案例（可返修）</option>
+          <option value="pass">合格基线</option>
+          <option value="impossible">无解案例</option>
+        </select>
+        <button class="btn btn-ghost" id="loadPresetBtn" type="button">载入</button>
+      </label>
+      <span class="save-state" id="saveState" title="后端持久化状态"></span>
+    </div>
+  </header>
+
+  <nav class="stepper" id="stepper" aria-label="打样流程"></nav>
+
+  <main class="layout">
+    <!-- 左：录入 -->
+    <aside class="panel input-panel">
+      <section class="card">
+        <div class="card-head">
+          <h2>① 纸面与拉条</h2>
+          <span class="unit-tag">单位 mm · 整数</span>
+        </div>
+        <div class="grid-2">
+          <label class="field">
+            <span>已开窗左缘 <code>WL</code></span>
+            <input type="number" step="1" inputmode="numeric" data-bind="window_left" min="0">
+          </label>
+          <label class="field">
+            <span>已开窗右缘 <code>WR</code></span>
+            <input type="number" step="1" inputmode="numeric" data-bind="window_right" min="0">
+          </label>
+          <label class="field">
+            <span>向左可扩范围</span>
+            <input type="number" step="1" inputmode="numeric" data-bind="expand_left" min="0">
+          </label>
+          <label class="field">
+            <span>向右可扩范围</span>
+            <input type="number" step="1" inputmode="numeric" data-bind="expand_right" min="0">
+          </label>
+          <label class="field">
+            <span>拉条长度 <code>L</code></span>
+            <input type="number" step="1" inputmode="numeric" data-bind="strip_length" min="1">
+          </label>
+          <label class="field">
+            <span>装配基准 <code>anchor</code></span>
+            <input type="number" step="1" inputmode="numeric" data-bind="anchor">
+          </label>
+        </div>
+        <p class="hint">
+          坐标约定：所有边都在同一纸面 X 轴上；位移 <code>d</code> 向右为正；
+          图格位置按<b>条左端</b>记 <code>x</code> 与宽 <code>w</code>；
+          <code>anchor</code> 是 d=0 时条左端对应的纸面坐标（无特殊 datum 时填 0）。
+        </p>
+      </section>
+
+      <section class="card">
+        <div class="card-head">
+          <h2>② 图格位置</h2>
+          <button class="btn btn-mini" id="addCellBtn" type="button">＋ 加图格</button>
+        </div>
+        <div class="table-wrap">
+          <table class="edit-table" id="cellsTable">
+            <thead>
+              <tr><th>图格名称</th><th>条上左缘 x</th><th>宽度 w</th><th></th></tr>
+            </thead>
+            <tbody id="cellsBody"></tbody>
+          </table>
+        </div>
+        <p class="hint" id="cellStripHint"></p>
+      </section>
+
+      <section class="card">
+        <div class="card-head">
+          <h2>③ 档位与实测位移</h2>
+          <button class="btn btn-mini" id="addStopBtn" type="button">＋ 加档位</button>
+        </div>
+        <div class="table-wrap">
+          <table class="edit-table stop-edit">
+            <thead>
+              <tr><th>档位名</th><th>实测下限</th><th>实测上限</th><th>应露图格</th><th></th></tr>
+            </thead>
+            <tbody id="stopsBody"></tbody>
+          </table>
+        </div>
+        <p class="hint">每档填写试装实测到的位移范围（含公差/旷量），并选择这一档<b>整段都必须露全</b>的图格。</p>
+        <div class="action-row">
+          <button class="btn btn-primary" id="saveAnalyzeBtn" type="button">保存录入并试装</button>
+          <button class="btn btn-secondary" id="analyzeBtn" type="button">重新试装</button>
+        </div>
+        <div class="form-error" id="formError" hidden></div>
+      </section>
+    </aside>
+
+    <!-- 右：预览与结果 -->
+    <section class="main-col">
+      <section class="card preview-card">
+        <div class="card-head">
+          <h2>④ 窗内效果拖看</h2>
+          <div class="preview-toggles">
+            <label class="switch"><input type="checkbox" id="xrayToggle"> <span>透视全条</span></label>
+            <label class="switch"><input type="checkbox" id="sweepToggle" checked> <span>选中档扫掠</span></label>
+          </div>
+        </div>
+        <div class="svg-wrap">
+          <svg id="previewSvg" viewBox="0 0 1000 470" role="img" aria-label="拉条与开窗预览"></svg>
+        </div>
+        <div class="slider-row">
+          <button class="btn btn-mini" id="playBtn" type="button" aria-label="播放位移">▶ 扫动</button>
+          <input type="range" id="dSlider" min="-100" max="100" step="1" value="0" aria-label="位移滑杆">
+          <div class="d-readout">d = <strong id="dValue">0</strong> mm</div>
+        </div>
+        <div class="stop-chips" id="stopChips"></div>
+        <div class="live-status" id="liveStatus"></div>
+      </section>
+
+      <section class="card" id="resultCard">
+        <div class="card-head">
+          <h2>⑤ 试装结果（整段位移校核）</h2>
+          <div class="verdict-badge" id="overallBadge">未试装</div>
+        </div>
+        <div class="table-wrap">
+          <table class="result-table">
+            <thead>
+              <tr>
+                <th>档位</th><th>实测位移 mm</th><th>指定图格</th>
+                <th>露全余量（左/右）</th><th>串窗图格</th><th>判定</th><th>原因</th>
+              </tr>
+            </thead>
+            <tbody id="resultBody">
+              <tr><td colspan="7" class="empty-cell">尚未试装 —— 点「保存录入并试装」。</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="card repair-card" id="repairCard" hidden>
+        <div class="card-head">
+          <h2>⑥ 返修尺寸与返修单</h2>
+          <div class="repair-summary" id="repairSummary"></div>
+        </div>
+        <div class="plan-grid" id="planGrid"></div>
+        <div class="orders-block">
+          <h3>返修单台账</h3>
+          <div class="table-wrap">
+            <table class="orders-table">
+              <thead><tr><th>单号</th><th>方案</th><th>返修尺寸</th><th>状态</th><th>时间</th><th>操作</th></tr></thead>
+              <tbody id="ordersBody"></tbody>
+            </table>
+          </div>
+        </div>
+        <div class="unsolved-box" id="unsolvedBox" hidden></div>
+      </section>
+
+      <section class="card retest-card" id="retestCard">
+        <div class="card-head">
+          <h2>⑦ 重测与交样</h2>
+          <button class="btn btn-secondary" id="retestOpenBtn" type="button">录入最新实测（重测）</button>
+        </div>
+        <div class="gate-list" id="gateList"></div>
+        <div class="action-row">
+          <button class="btn btn-primary btn-large" id="submitBtn" type="button" disabled>交样</button>
+          <button class="btn btn-ghost" id="printSheetBtn" type="button" hidden>打印交样单</button>
+        </div>
+        <div class="retest-history" id="retestHistory"></div>
+        <div id="deliverySheet" class="delivery-sheet" hidden></div>
+      </section>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <span>Flask + 原生 SVG/JS · 几何校核全部为整数毫米运算 · 状态保存在服务器 <code>data/project.json</code></span>
+  </footer>
+</div>
+
+<!-- 重测弹窗 -->
+<div class="modal-backdrop" id="retestModal" hidden>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="retestTitle">
+    <div class="modal-head">
+      <h3 id="retestTitle">重测：录入各档最新实测位移范围</h3>
+      <button class="modal-close" id="retestCloseBtn" type="button" aria-label="关闭">×</button>
+    </div>
+    <p class="hint">重测提交后，<b>旧返修单立即全部停用</b>，系统按最新实测自动重新试装；只有最新实测对当前样版且全档合格，才能交样。</p>
+    <div class="table-wrap">
+      <table class="edit-table">
+        <thead><tr><th>档位</th><th>目标图格</th><th>实测下限 mm</th><th>实测上限 mm</th></tr></thead>
+        <tbody id="retestBody"></tbody>
+      </table>
+    </div>
+    <div class="form-error" id="retestError" hidden></div>
+    <div class="modal-actions">
+      <button class="btn btn-ghost" id="retestCancelBtn" type="button">取消</button>
+      <button class="btn btn-primary" id="retestSubmitBtn" type="button">提交重测并自动试装</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+
+<script src="{{ url_for('static', filename='geo.js') }}"></script>
+<script src="{{ url_for('static', filename='app.js') }}"></script>
+</body>
+</html>
